@@ -241,6 +241,7 @@ The workflow expects these repository secrets:
 
 - `GCP_SA_KEY` — service account JSON for BigQuery jobs
 - `CLOUDFLARE_API_TOKEN` — Cloudflare Radar API token
+- `URLHAUS_AUTH_KEY` — URLhaus export auth key; falls back to `THREATFOX_AUTH_KEY` (shared abuse.ch key)
 - `THREATFOX_AUTH_KEY` — ThreatFox export auth key
 - `PHISHTANK_APP_KEY` — optional PhishTank app key for automated risk-layer downloads
 

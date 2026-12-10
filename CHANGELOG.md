@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pin NumPy and pandas for reproducible DDRI output and share canonical rolling,
   trend, ranking, and scale-aware calculations with research scripts.
 
+### Fixed
+- Keep missing-source population checks advisory during weekly publication.
+- Follow the migrated OpenPageRank download and authenticated URLhaus export,
+  with secret redaction and shared abuse.ch key fallback.
+- Match release source lineage to the exported snapshot date during backfills.
+
 ## [1.0.0-rc.1] - 2026-08-15
 
 ### Added
