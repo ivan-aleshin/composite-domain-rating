@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Optional Telegram alerts for failed, stale, empty, or unlogged source updates
+  and CrUX schema check failures, including the Actions run link.
 - Experimental aggregate-only DDRI publication with temporal reputation,
   confidence, trend, structural-shock, candidate-score, and observed-risk
   fields.
