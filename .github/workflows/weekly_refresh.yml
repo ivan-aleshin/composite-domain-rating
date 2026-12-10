@@ -170,6 +170,7 @@ jobs:
             source:raw.opr_domains
 
       - name: CrUX schema smoke check
+        id: crux_check
         run: |
           python scripts/check_crux_schema.py \
             --project "$GCP_PROJECT_ID" \
@@ -221,3 +222,18 @@ jobs:
             args+=(--create-release --update-latest-release --repo "$GITHUB_REPOSITORY")
           fi
           python "${args[@]}"
+
+      - name: Notify Telegram about source problems
+        if: ${{ always() && env.SOURCE_HEALTH_STARTED_AT != '' }}
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CRUX_CHECK_OUTCOME: ${{ steps.crux_check.outcome }}
+        run: |
+          python scripts/notify_source_failure.py \
+            --project "$GCP_PROJECT_ID" \
+            --location "$BQ_LOCATION" \
+            --meta-dataset "$META_DATASET" \
+            --sources tranco majestic cloudflare opr urlhaus threatfox phishtank \
+            --min-started-at "$SOURCE_HEALTH_STARTED_AT"

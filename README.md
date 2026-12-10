@@ -245,6 +245,15 @@ The workflow expects these repository secrets:
 - `THREATFOX_AUTH_KEY` — ThreatFox export auth key
 - `PHISHTANK_APP_KEY` — optional PhishTank app key for automated risk-layer downloads
 
+Optional Telegram alerts use repository secrets `TELEGRAM_BOT_TOKEN` and
+`TELEGRAM_CHAT_ID`. Start a conversation with the bot (or add it to the target
+group and allow it to send messages) before enabling alerts. Each refresh sends
+one message if a ranking or risk source is missing, empty, reused stale data,
+or was not updated in the current run, or if the CrUX schema check fails. The
+message includes source errors and a link to the Actions run. Healthy runs send
+nothing. Notification failures do not block data publication. Missing Telegram
+configuration produces an Actions warning.
+
 ## Disclaimer
 
 Project code is released under the MIT License. The derived data archives are
