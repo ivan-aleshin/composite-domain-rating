@@ -28,6 +28,8 @@ from reputation_index import (  # noqa: E402
     discover_release_assets,
     json_safe,
     rolling_components,
+    risk_states,
+    load_release_history,
     sha256_file,
     source_mask,
     validate_reputation_snapshot,
@@ -85,6 +87,31 @@ class ReputationIndexTest(unittest.TestCase):
                 json.dumps(metadata), encoding="utf-8"
             )
         return discover_release_assets(root), np.column_stack(score_columns)
+
+    def test_unknown_risk_counts_preserve_scores_and_history(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            assets, _ = self.create_release_history(Path(directory))
+            baseline = build_reputation_snapshot(assets).frame.set_index("registered_domain")
+            for asset in assets[-2:]:
+                frame = pd.read_csv(asset.csv_path)
+                frame["risk_sources_count"] = pd.Series(pd.NA, index=frame.index, dtype="UInt8")
+                frame.to_csv(asset.csv_path, index=False, compression="gzip")
+            _, _, _, _, risk_counts = load_release_history(assets)
+            self.assertTrue(np.isnan(risk_counts[:, -2:]).all())
+            rebuilt = build_reputation_snapshot(assets).frame.set_index("registered_domain")
+            np.testing.assert_allclose(
+                baseline["ddri_score_candidate"], rebuilt["ddri_score_candidate"], equal_nan=True
+            )
+            self.assertEqual(set(rebuilt["observed_risk"]), {"unknown"})
+            self.assertTrue((rebuilt["history_observations"] == HISTORY_WINDOW).all())
+
+    def test_risk_states_distinguish_unknown_from_zero(self) -> None:
+        current = np.array([np.nan, np.nan, 0, 0, 1, 2])
+        recent = np.array([0, 1, 0, 2, 1, 2])
+        self.assertEqual(risk_states(current, recent).tolist(), [
+            "unknown", "recent-history-only", "none-observed", "recent-history-only",
+            "single-source-observed", "multi-source-observed",
+        ])
 
     def test_source_mask_uses_exact_source_names(self) -> None:
         values = pd.Series(
