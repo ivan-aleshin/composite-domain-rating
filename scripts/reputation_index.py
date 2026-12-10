@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 
-DDRI_METHODOLOGY_VERSION = "ddri-v0.1.1-experimental"
+DDRI_METHODOLOGY_VERSION = "ddri-v0.1.2-experimental"
 HISTORY_WINDOW = 8
 LEVEL_WINDOW = 4
 LEVEL_HALF_LIFE_WEEKS = 2.0
@@ -273,7 +273,7 @@ def load_release_history(
             "consensus_score": "float32",
             "sources_count": "uint8",
             "ranking_sources_present": "string",
-            "risk_sources_count": "uint8",
+            "risk_sources_count": "UInt8",
             "snapshot_date": "string",
             "methodology_version": "string",
         },
@@ -297,7 +297,7 @@ def load_release_history(
             score_columns.append(np.full(len(domains), np.nan, dtype=np.float32))
             source_count_columns.append(np.zeros(len(domains), dtype=np.uint8))
             source_mask_columns.append(np.zeros(len(domains), dtype=np.uint8))
-            risk_count_columns.append(np.zeros(len(domains), dtype=np.uint8))
+            risk_count_columns.append(np.full(len(domains), np.nan, dtype=np.float32))
             continue
 
         print(f"Loading {asset.tag} ({asset.snapshot_date})", flush=True)
@@ -309,7 +309,7 @@ def load_release_history(
                 "consensus_score": "float32",
                 "sources_count": "uint8",
                 "ranking_sources_present": "string",
-                "risk_sources_count": "uint8",
+                "risk_sources_count": "UInt8",
                 "snapshot_date": "string",
                 "methodology_version": "string",
             },
@@ -324,7 +324,7 @@ def load_release_history(
             source_mask(aligned["ranking_sources_present"]).to_numpy(dtype=np.uint8)
         )
         risk_count_columns.append(
-            aligned["risk_sources_count"].fillna(0).to_numpy(dtype=np.uint8)
+            aligned["risk_sources_count"].to_numpy(dtype=np.float32, na_value=np.nan)
         )
 
     return (
@@ -479,8 +479,13 @@ def source_set_confidence(scores: np.ndarray, masks: np.ndarray) -> np.ndarray:
 
 def risk_states(current: np.ndarray, recent: np.ndarray) -> np.ndarray:
     return np.select(
-        (current >= 2, current == 1, (current == 0) & (recent > 0)),
-        ("multi-source-observed", "single-source-observed", "recent-history-only"),
+        (
+            current >= 2,
+            current == 1,
+            ((current == 0) | ~np.isfinite(current)) & (recent > 0),
+            ~np.isfinite(current),
+        ),
+        ("multi-source-observed", "single-source-observed", "recent-history-only", "unknown"),
         default="none-observed",
     )
 
@@ -544,7 +549,7 @@ def build_reputation_snapshot(assets: list[ReleaseAsset]) -> ReputationBuild:
         level["ewma"],
     )
     candidate_score = np.clip(candidate_score, 0, 100)
-    risk_state = risk_states(risk_counts[:, -1], risk_counts.max(axis=1))
+    risk_state = risk_states(risk_counts[:, -1], np.where(np.isfinite(risk_counts), risk_counts, 0).max(axis=1))
 
     frame = pd.DataFrame(
         {

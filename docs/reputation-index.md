@@ -1,6 +1,6 @@
 # Experimental Dynamic Domain Reputation Index
 
-Status: experimental. Methodology version: `ddri-v0.1.1-experimental`.
+Status: experimental. Methodology version: `ddri-v0.1.2-experimental`.
 
 The Dynamic Domain Reputation Index (DDRI) is a temporal layer over the public
 weekly `consensus_score`. It is built only from published aggregate archives.
@@ -45,8 +45,13 @@ slope in consensus-score points per week, clipped to `[-3, 3]` before the
 uncertainty threshold is removed.
 
 `observed_risk` summarizes current and recent risk observations as
-`multi-source-observed`, `single-source-observed`, `recent-history-only`, or
-`none-observed`. `none-observed` is not evidence that a domain is safe.
+`multi-source-observed`, `single-source-observed`, `recent-history-only`,
+`none-observed`, or `unknown`. `unknown` means current risk observations are
+unavailable and no positive risk observation is present in the input history.
+Missing risk counts remain unknown rather than becoming zero; known positive
+historical observations still produce `recent-history-only`. Missing risk data
+does not change ranking observations or consensus-derived scores.
+`none-observed` is not evidence that a domain is safe.
 
 ## Candidate Score
 

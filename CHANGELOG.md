@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trend, ranking, and scale-aware calculations with research scripts.
 
 ### Fixed
+- Accept unknown risk counts in reconstructed consensus archives without
+  dropping ranking observations or treating missing risk data as zero.
 - Keep missing-source population checks advisory during weekly publication.
 - Follow the migrated OpenPageRank download and authenticated URLhaus export,
   with secret redaction and shared abuse.ch key fallback.
