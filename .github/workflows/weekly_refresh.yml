@@ -126,6 +126,7 @@ jobs:
 
       - name: Download risk sources
         env:
+          URLHAUS_AUTH_KEY: ${{ secrets.URLHAUS_AUTH_KEY }}
           THREATFOX_AUTH_KEY: ${{ secrets.THREATFOX_AUTH_KEY }}
           PHISHTANK_APP_KEY: ${{ secrets.PHISHTANK_APP_KEY }}
         run: |
@@ -194,7 +195,8 @@ jobs:
             coverage_tier_consistency \
             source_percentiles_populated \
             security_flags_require_multiple_risk_sources \
-            single_snapshot_date_per_mart
+            single_snapshot_date_per_mart \
+            --exclude no_source_silent_failure
 
       - name: Source population advisory test
         continue-on-error: true

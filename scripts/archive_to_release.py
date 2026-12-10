@@ -211,6 +211,7 @@ def latest_source_statuses(
     project: str,
     meta_dataset: str,
     maximum_bytes_billed: int,
+    snapshot_date: date | None = None,
 ) -> dict[str, dict[str, Any]]:
     ensure_table_exists(client, project, meta_dataset, SOURCE_UPDATE_LOG_TABLE)
     query = f"""
@@ -229,6 +230,8 @@ def latest_source_statuses(
                 ORDER BY update_completed_at DESC, update_started_at DESC
             ) AS row_number
         FROM {quoted_table(project, meta_dataset, SOURCE_UPDATE_LOG_TABLE)}
+        WHERE @snapshot_date IS NULL
+           OR JSON_VALUE(source_metadata, '$.snapshot_date') = CAST(@snapshot_date AS STRING)
     )
     SELECT
         source,
@@ -243,7 +246,11 @@ def latest_source_statuses(
     WHERE row_number = 1
     ORDER BY source
     """
-    rows = client.query(query, job_config=query_config(maximum_bytes_billed)).result()
+    job_config = query_config(
+        maximum_bytes_billed,
+        [bigquery.ScalarQueryParameter("snapshot_date", "DATE", snapshot_date)],
+    )
+    rows = client.query(query, job_config=job_config).result()
     statuses: dict[str, dict[str, Any]] = {}
     now = utc_now()
     for row in rows:
@@ -545,6 +552,7 @@ def main() -> int:
         project=project,
         meta_dataset=args.meta_dataset,
         maximum_bytes_billed=args.maximum_bytes_billed,
+        snapshot_date=snapshot_date,
     )
     source_statuses["crux"] = crux_source_status(
         client=client,

@@ -29,8 +29,8 @@ TRANCO_TOP_1M_URL = "https://tranco-list.eu/top-1m.csv.zip"
 MAJESTIC_MILLION_URL = "https://downloads.majestic.com/majestic_million.csv"
 CLOUDFLARE_RADAR_DATASET_URL = "https://api.cloudflare.com/client/v4/radar/datasets/ranking_top_{bucket}"
 CLOUDFLARE_RADAR_BUCKETS = (200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000)
-OPENPAGERANK_TOP_10M_URL = "https://www.domcop.com/files/top/top10milliondomains.csv.zip"
-URLHAUS_RECENT_CSV_URL = "https://urlhaus.abuse.ch/downloads/csv_recent/"
+OPENPAGERANK_TOP_10M_URL = "https://openpagerank.keywordseverywhere.com/downloads/top10milliondomains.csv.zip"
+URLHAUS_RECENT_CSV_URL = "https://urlhaus-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
 THREATFOX_FULL_CSV_ZIP_URL = "https://threatfox-api.abuse.ch/v2/files/exports/{auth_key}/full.csv.zip"
 PHISHTANK_CSV_GZ_URL = "https://data.phishtank.com/data/{app_key_segment}online-valid.csv.gz"
 PHISHTANK_USER_AGENT = "phishtank/ivan-aleshin-composite-domain-rating"
@@ -1047,14 +1047,20 @@ def download_urlhaus(
     source_dir = output_root / "urlhaus"
     snapshot_dir = source_dir / snapshot_date.isoformat()
 
+    auth_key: str | None = None
+
     try:
         if simulate_missing:
             raise RuntimeError("Simulated missing source: urlhaus")
 
+        auth_key = os.environ.get("URLHAUS_AUTH_KEY") or os.environ.get("THREATFOX_AUTH_KEY")
+        if not auth_key:
+            raise RuntimeError("URLHAUS_AUTH_KEY or THREATFOX_AUTH_KEY is required for URLhaus downloads")
+
         snapshot_dir.mkdir(parents=True, exist_ok=True)
         raw_csv_path = snapshot_dir / "urlhaus_recent.csv"
         download_file_with_retries(
-            URLHAUS_RECENT_CSV_URL,
+            URLHAUS_RECENT_CSV_URL.format(auth_key=auth_key),
             raw_csv_path,
             max_attempts=max_attempts,
             backoff_seconds=retry_backoff_seconds,
@@ -1083,14 +1089,15 @@ def download_urlhaus(
         write_meta(snapshot_dir, result)
         return result
     except Exception as error:
+        safe_error = RuntimeError(str(error).replace(auth_key, "<redacted>")) if auth_key else error
         if allow_local_stale_cache:
             fallback_dir = latest_valid_snapshot(source_dir, now)
             if fallback_dir is not None:
-                result = stale_result(fallback_dir, snapshot_date, error, now)
+                result = stale_result(fallback_dir, snapshot_date, safe_error, now)
                 write_meta(snapshot_dir, result)
                 return result
 
-        result = missing_source_result("urlhaus", snapshot_date, error, now)
+        result = missing_source_result("urlhaus", snapshot_date, safe_error, now)
         write_meta(snapshot_dir, result)
         return result
 
