@@ -21,7 +21,7 @@ sources:
 
   - name: raw
     description: Raw data loaded from external sources by ingestion scripts.
-    database: "{{ target.project }}"
+    database: "{{ target.database }}"
     schema: raw
     tables:
       - name: tranco_domains

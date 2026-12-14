@@ -49,7 +49,7 @@ aggregated AS (
     SELECT
         registered_domain,
         COUNT(DISTINCT source_name) AS risk_sources_count,
-        ARRAY_AGG(DISTINCT threat_type IGNORE NULLS ORDER BY threat_type) AS threat_types,
+        ARRAY_AGG(DISTINCT threat_type ORDER BY threat_type) AS threat_types,
         MIN(first_seen) AS first_threat_seen,
         MAX(last_seen) AS last_threat_seen,
         SUM(threat_count) AS threat_count,

@@ -32,3 +32,13 @@ composite_domain_rating:
         # See .github/workflows/*.yml for the exact pattern
         type: service_account
         # ... rest of service account fields
+
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('CDR_DUCKDB_PATH', '/tmp/cdr.duckdb') }}"
+      schema: local
+      threads: 2
+      settings:
+        threads: 4
+        memory_limit: 7GB
+        preserve_insertion_order: false

@@ -185,7 +185,7 @@ SELECT
     CAST(NULL AS BOOL) AS is_spam_prone_tld,
     COALESCE(risk_sources_count, 0) >= 2 AS security_flags_observed,
     COALESCE(risk_sources_count, 0) AS risk_sources_count,
-    COALESCE(threat_types, ARRAY<STRING>[]) AS threat_types,
+    COALESCE(threat_types, []) AS threat_types,
     last_threat_seen,
     snapshot_date,
     '{{ var("methodology_version", "v0.3.0-beta") }}' AS methodology_version
