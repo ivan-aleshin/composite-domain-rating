@@ -17,6 +17,7 @@ on:
     - cron: "52 7 * * 0"
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -25,215 +26,120 @@ concurrency:
 
 env:
   GCP_PROJECT_ID: composite-domain-rating
-  BQ_LOCATION: US
-  DBT_TARGET_DATASET: dbt_prod
-  MARTS_DATASET: dbt_prod_marts
-  RAW_DATASET: raw
-  META_DATASET: meta
-  ARCHIVE_OUTPUT_DIR: data/archive
+  DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   refresh-and-archive:
     name: Refresh sources and archive mart
     runs-on: ubuntu-latest
     timeout-minutes: 120
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
-
       - name: Install dependencies
+        run: pip install -r requirements-duckdb.txt
+      - name: Install dbt packages
+        working-directory: dbt
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Configure Google credentials
-        env:
-          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
-        run: |
-          mkdir -p .gcp
-          printf '%s' "$GCP_SA_KEY" > .gcp/service-account.json
-          echo "GOOGLE_APPLICATION_CREDENTIALS=$PWD/.gcp/service-account.json" >> "$GITHUB_ENV"
-
-      - name: Configure dbt profile
-        run: |
-          mkdir -p ~/.dbt
-          cat > ~/.dbt/profiles.yml <<EOF
-          composite_domain_rating:
-            target: prod
-            outputs:
-              prod:
-                type: bigquery
-                method: service-account
-                project: ${GCP_PROJECT_ID}
-                dataset: ${DBT_TARGET_DATASET}
-                location: ${BQ_LOCATION}
-                threads: 4
-                timeout_seconds: 600
-                maximum_bytes_billed: 21474836480
-                priority: batch
-                keyfile: ${GOOGLE_APPLICATION_CREDENTIALS}
-          EOF
-
+          cp profiles.yml.example "$RUNNER_TEMP/profiles.yml"
+          dbt deps --profiles-dir "$RUNNER_TEMP" --target duckdb
       - name: Resolve snapshot date
-        id: snapshot
         env:
           INPUT_SNAPSHOT_DATE: ${{ inputs.snapshot_date }}
         run: |
-          if [ -n "$INPUT_SNAPSHOT_DATE" ]; then
-            SNAPSHOT_DATE="$INPUT_SNAPSHOT_DATE"
-          else
-            days_since_sunday=$(($(date -u +%u) % 7))
-            SNAPSHOT_DATE="$(date -u -d "$days_since_sunday days ago" +%F)"
-          fi
-          echo "snapshot_date=$SNAPSHOT_DATE" >> "$GITHUB_OUTPUT"
-          echo "SNAPSHOT_DATE=$SNAPSHOT_DATE" >> "$GITHUB_ENV"
-
-      - name: Install dbt packages
-        working-directory: dbt
-        run: dbt deps
-
-      - name: Mark source health window
-        run: echo "SOURCE_HEALTH_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_ENV"
-
-      - name: Download ranking sources
+          day="${INPUT_SNAPSHOT_DATE:-$(date -u -d "$(($(date -u +%u) % 7)) days ago" +%F)}"
+          python -c 'import sys; from datetime import date; date.fromisoformat(sys.argv[1])' "$day"
+          echo "SNAPSHOT_DATE=$day" >> "$GITHUB_ENV"
+          echo "SOURCE_LOAD_MARKER=$RUNNER_TEMP/loading-source" >> "$GITHUB_ENV"
+      - name: Download weekly inputs
+        id: downloads
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          python scripts/download_sources.py \
-            --all \
-            --date "$SNAPSHOT_DATE" \
-            --output-dir data/raw
-
-      - name: Load ranking sources to BigQuery
-        run: |
-          for source in tranco majestic cloudflare opr; do
-            python scripts/load_to_bigquery.py \
-              --source "$source" \
-              --date "$SNAPSHOT_DATE" \
-              --input-dir data/raw \
-              --project "$GCP_PROJECT_ID" \
-              --location "$BQ_LOCATION" \
-              --raw-dataset "$RAW_DATASET" \
-              --meta-dataset "$META_DATASET"
-          done
-
-      - name: Download risk sources
-        env:
           URLHAUS_AUTH_KEY: ${{ secrets.URLHAUS_AUTH_KEY }}
           THREATFOX_AUTH_KEY: ${{ secrets.THREATFOX_AUTH_KEY }}
           PHISHTANK_APP_KEY: ${{ secrets.PHISHTANK_APP_KEY }}
         run: |
+          python scripts/download_sources.py --all --date "$SNAPSHOT_DATE" --output-dir data/raw
           for source in urlhaus threatfox phishtank; do
-            python scripts/download_sources.py \
-              --source "$source" \
-              --date "$SNAPSHOT_DATE" \
-              --output-dir data/raw
+            python scripts/download_sources.py --source "$source" --date "$SNAPSHOT_DATE" --output-dir data/raw
           done
-
-      - name: Load risk sources to BigQuery
-        run: |
-          for source in urlhaus threatfox phishtank; do
-            python scripts/load_to_bigquery.py \
-              --source "$source" \
-              --date "$SNAPSHOT_DATE" \
-              --input-dir data/raw \
-              --project "$GCP_PROJECT_ID" \
-              --location "$BQ_LOCATION" \
-              --raw-dataset "$RAW_DATASET" \
-              --meta-dataset "$META_DATASET"
-          done
-
-      - name: Check source health policy
-        run: |
-          python scripts/check_source_health.py \
-            --project "$GCP_PROJECT_ID" \
-            --location "$BQ_LOCATION" \
-            --meta-dataset "$META_DATASET" \
-            --sources tranco majestic cloudflare opr \
-            --min-started-at "$SOURCE_HEALTH_STARTED_AT"
-
-      - name: dbt source freshness (advisory)
+      - name: Restore last validated inputs
+        id: restore
         continue-on-error: true
-        working-directory: dbt
-        run: |
-          dbt source freshness --select \
-            source:raw.tranco_domains \
-            source:raw.majestic_domains \
-            source:raw.cloudflare_domains \
-            source:raw.opr_domains
-
-      - name: CrUX schema smoke check
-        id: crux_check
-        run: |
-          python scripts/check_crux_schema.py \
-            --project "$GCP_PROJECT_ID" \
-            --location "$BQ_LOCATION"
-
-      - name: dbt run
-        working-directory: dbt
-        run: |
-          dbt run \
-            --select +mart_domain_consensus_score \
-            --vars "{\"snapshot_date\": \"$SNAPSHOT_DATE\"}"
-
-      - name: dbt test
-        working-directory: dbt
-        run: |
-          dbt test --select \
-            mart_domain_consensus_score \
-            stg_crux__origins \
-            stg_opr__domains \
-            score_direction \
-            sources_count_matches_percentiles \
-            score_in_range \
-            coverage_tier_consistency \
-            source_percentiles_populated \
-            security_flags_require_multiple_risk_sources \
-            single_snapshot_date_per_mart \
-            --exclude no_source_silent_failure
-
-      - name: Source population advisory test
-        continue-on-error: true
-        working-directory: dbt
-        run: dbt test --select no_source_silent_failure
-
-      - name: Archive derived mart
         env:
           GH_TOKEN: ${{ github.token }}
-          SHOULD_CREATE_RELEASE: ${{ github.event_name == 'schedule' || inputs.create_release }}
         run: |
-          args=(
-            scripts/archive_to_release.py
-            --project "$GCP_PROJECT_ID"
-            --location "$BQ_LOCATION"
-            --marts-dataset "$MARTS_DATASET"
-            --meta-dataset "$META_DATASET"
-            --snapshot-date "$SNAPSHOT_DATE"
-            --output-dir "$ARCHIVE_OUTPUT_DIR"
-          )
-          if [ "$SHOULD_CREATE_RELEASE" = "true" ]; then
-            args+=(--create-release --update-latest-release --repo "$GITHUB_REPOSITORY")
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=weekly-source-cache-v1&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")] | max_by(.id).workflow_run.id // empty')
+          if [[ -n "$run_id" ]]; then
+            gh run download "$run_id" --name weekly-source-cache-v1 --dir "$RUNNER_TEMP/source-cache"
           fi
-          python "${args[@]}"
-
+      - name: Resolve weekly source health
+        env:
+          WEEKLY_SOURCE_CACHE_KEY: ${{ secrets.WEEKLY_SOURCE_CACHE_KEY }}
+        run: |
+          python scripts/weekly_source_cache.py recover --snapshot-date "$SNAPSHOT_DATE" --cache-dir "$RUNNER_TEMP/source-cache"
+          python scripts/check_source_health.py --input-dir data/raw --snapshot-date "$SNAPSHOT_DATE"
+      - name: Read monthly CrUX
+        id: crux
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/crux-reader.json"
+          printf '%s' "$GCP_SA_KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          python scripts/fetch_crux.py --snapshot-date "$SNAPSHOT_DATE" --project "$GCP_PROJECT_ID" --output "$RUNNER_TEMP/crux.parquet"
+      - name: Build and test DuckDB mart
+        env:
+          WEEKLY_SOURCE_CACHE_KEY: ${{ secrets.WEEKLY_SOURCE_CACHE_KEY }}
+        run: |
+          python scripts/build_consensus.py --snapshot-date "$SNAPSHOT_DATE" \
+            --crux-parquet "$RUNNER_TEMP/crux.parquet" --cache-dir "$RUNNER_TEMP/source-cache" --output-dir "data/archive/$SNAPSHOT_DATE"
+      - name: Save validated fallback inputs
+        id: cache
+        if: github.ref == 'refs/heads/main' && steps.restore.outcome == 'success'
+        continue-on-error: true
+        env:
+          WEEKLY_SOURCE_CACHE_KEY: ${{ secrets.WEEKLY_SOURCE_CACHE_KEY }}
+        run: |
+          if [[ "$SNAPSHOT_DATE" == "$(date -u +%F)" && -n "$WEEKLY_SOURCE_CACHE_KEY" ]]; then
+            python scripts/weekly_source_cache.py save --snapshot-date "$SNAPSHOT_DATE" --cache-dir "$RUNNER_TEMP/source-cache"
+            echo "saved=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v6
+        if: steps.cache.outputs.saved == 'true'
+        continue-on-error: true
+        with:
+          name: weekly-source-cache-v1
+          path: ${{ runner.temp }}/source-cache/*.enc
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - name: Upload consensus preview
+        if: github.event_name == 'workflow_dispatch' && !inputs.create_release
+        uses: actions/upload-artifact@v6
+        with:
+          name: duckdb-consensus-${{ env.SNAPSHOT_DATE }}
+          path: data/archive/${{ env.SNAPSHOT_DATE }}/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish consensus release
+        if: github.event_name == 'schedule' || inputs.create_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/publish_consensus.py --snapshot-date "$SNAPSHOT_DATE" --repo "$GITHUB_REPOSITORY" \
+            --archive-dir "data/archive/$SNAPSHOT_DATE"
       - name: Notify Telegram about source problems
-        if: ${{ always() && env.SOURCE_HEALTH_STARTED_AT != '' }}
+        if: always() && steps.downloads.outcome != 'skipped' && env.SNAPSHOT_DATE != '' && github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CRUX_CHECK_OUTCOME: ${{ steps.crux_check.outcome }}
+          CRUX_CHECK_OUTCOME: ${{ steps.crux.outcome }}
         run: |
-          python scripts/notify_source_failure.py \
-            --project "$GCP_PROJECT_ID" \
-            --location "$BQ_LOCATION" \
-            --meta-dataset "$META_DATASET" \
-            --sources tranco majestic cloudflare opr urlhaus threatfox phishtank \
-            --min-started-at "$SOURCE_HEALTH_STARTED_AT"
+          python scripts/notify_source_failure.py --input-dir data/raw --snapshot-date "$SNAPSHOT_DATE" \
+            --sources tranco majestic cloudflare opr urlhaus threatfox phishtank

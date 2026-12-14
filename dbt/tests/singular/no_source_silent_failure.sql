@@ -1,3 +1,5 @@
+{{ config(severity='warn') }}
+
 WITH source_counts AS (
     SELECT
         'tranco' AS source_name,

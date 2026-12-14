@@ -10,13 +10,13 @@
 **Repository:** `composite-domain-rating`
 
 **One-liner:**
-A dbt + BigQuery project that aggregates multiple independent public domain
+A dbt + DuckDB project that aggregates multiple independent public domain
 rankings into a transparent consensus score using rank aggregation in the
 Borda family — the same family Tranco itself uses internally.
 
 **Positioning:** Open-source data engineering project. Demonstrates
 production-style data modeling on a well-defined problem within real
-infrastructure constraints (BigQuery sandbox, free tier), while producing
+infrastructure constraints (hosted runner memory and the BigQuery query allowance), while producing
 derived outputs that can be reused subject to the project license and source
 data terms.
 
@@ -208,18 +208,12 @@ snapshot dates, row counts, and methodology version.
 
 ### Stack
 
-- **Warehouse**: BigQuery sandbox (free tier — 10 GB storage, 1 TB queries/month)
-- **Transformation**: dbt Core (BigQuery adapter)
+- **Weekly build**: DuckDB on a GitHub-hosted runner
+- **Transformation**: dbt Core with the DuckDB adapter
+- **CrUX input**: monthly public BigQuery partition
 - **Orchestration**: GitHub Actions (weekly cron)
 - **Documentation**: README, methodology notes, data license notes, dbt docs later
 - **History**: GitHub Releases as compressed CSV archive
-
-### Why BigQuery Sandbox
-
-Free, permanent, no billing required. Sandbox imposes a 60-day partition
-expiration — addressed by archiving aggregated CSV snapshots to GitHub
-Releases on every weekly run. This is documented as a deliberate design
-choice; production deployment would migrate to billed BigQuery.
 
 ### Resilience
 
@@ -227,14 +221,12 @@ The pipeline is designed to survive partial source failures:
 
 - Each source is independently downloaded; one failure does not block others
 - Status tracking per source: `fresh` / `stale` / `missing`
-- Stale fallback uses per-source TTLs: 30 days for daily ranking sources, 75
-  days for monthly CrUX, 120 days for OpenPageRank, and 15 days for future
-  safety/risk feeds
+- Stale fallback uses per-source TTLs: 30 days for daily ranking sources,
+  120 days for OpenPageRank, and 15 days for risk feeds. CrUX uses the selected monthly partition
 - Missing source → empty raw table; downstream models gracefully degrade
 - Source statuses surfaced in lineage JSON of each data release
-- Tiered workflow health policy: 1 missing/empty source = warning, 2 or more = failure
-- dbt source freshness is advisory in the weekly workflow; source population and
-  freshness issues are surfaced without bypassing the explicit health policy
+- Tiered workflow health policy: 1 missing/empty downloadable ranking source = warning, 2 or more = failure
+- dbt reports missing source populations as warnings. Telegram reports missing or stale inputs
 
 ---
 

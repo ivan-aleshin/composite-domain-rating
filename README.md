@@ -29,8 +29,8 @@ present in at least three ranking sources. Domains with fewer signals remain in
 the mart for coverage analysis, but their score is `NULL` and their
 `coverage_tier` is `sparse`. Five-source rows use `coverage_tier = full`.
 
-The implementation uses dbt Core on BigQuery, with ingestion scripts, source
-lineage, CI checks, and public derived CSV archives.
+Weekly releases use dbt Core on DuckDB. BigQuery supplies the public monthly
+CrUX input. Each release includes the derived archive and its source lineage.
 
 ## Quick links
 
@@ -51,8 +51,8 @@ layer:
 - download and normalize Tranco, Majestic, Cloudflare Radar, and OpenPageRank domains
 - read CrUX monthly popularity buckets from the public BigQuery dataset
 - download and normalize URLhaus, ThreatFox, and PhishTank observations
-- load normalized raw data into BigQuery
-- track source update status in `meta.source_update_log`
+- load the weekly inputs into DuckDB on a GitHub-hosted runner
+- record source status, observation date, and fallback age in release metadata
 - build staging, intermediate, and mart dbt models
 - validate source direction, coverage semantics, score range, risk-flag thresholding, and basic data quality
 - publish only derived output, not raw third-party rankings
@@ -113,7 +113,7 @@ dbt deps
 dbt debug
 ```
 
-## Local source refresh
+## Local BigQuery source refresh
 
 After configuring local BigQuery credentials, implemented ranking sources and
 risk observations can be refreshed end to end:
@@ -172,9 +172,8 @@ dbt test --select \
   single_snapshot_date_per_mart
 ```
 
-Raw source files under `data/raw/` are local-only and ignored by git. Production
-fallback for stale sources is based on private BigQuery raw tables and
-`meta.source_update_log`, not local cache files.
+Local BigQuery development keeps the raw tables and `meta.source_update_log`.
+Git ignores source downloads under `data/raw/`.
 
 `CLOUDFLARE_API_TOKEN` is required for Cloudflare Radar downloads.
 OpenPageRank uses DomCop's public zipped top 10M CSV and does not require an API
@@ -191,20 +190,30 @@ OpenPageRank is downloaded from DomCop's zipped top 10M CSV. The file can
 contain subdomains, so ingestion normalizes each row to `registered_domain` and
 the OPR staging model collapses duplicate registered domains before scoring.
 
-## DuckDB trial
+## Weekly DuckDB build
 
-Run **Actions → DuckDB trial → Run workflow** to build a preview from current
-downloads. The job reads the monthly public CrUX partition in BigQuery, builds
-and tests the mart locally, and uploads the derived CSV and lineage JSON as a
-workflow artifact. The metadata records missing feeds. The trial requires at
-least three of the four downloadable ranking feeds. If all risk feeds are
-missing, the public risk fields are empty.
+**Weekly Data Refresh** runs on Sundays at 07:52 UTC. It downloads the sources,
+reads the monthly CrUX partition, and builds and tests the consensus mart in
+DuckDB. Successful scheduled builds publish the weekly prerelease and refresh
+the stable consensus assets in `data-latest`. For a dry run, use **Run workflow**
+with **create_release** disabled. The derived preview artifact is available for seven days.
+
+The loader requires three of the four downloadable ranking feeds. When a feed
+fails, it can reuse the last validated normalized CSV for up to 30 days for
+Tranco, Majestic, and Cloudflare, 120 days for OPR, or 15 days for risk feeds.
+The original observation date and failure reason appear in lineage. A cold or
+expired cache leaves the feed missing. Public risk fields are empty when all
+three risk feeds are missing.
+
+Validated source snapshots are encrypted with the `WEEKLY_SOURCE_CACHE_KEY`
+repository secret (a Fernet key). Main-branch runs for the current UTC date
+retain the encrypted files as a fallback artifact. A new key starts a fresh cache.
 
 To repeat a build from saved normalized downloads, install
 `requirements-duckdb.txt`, run `dbt deps` in `dbt/`, and run:
 
 ```bash
-python scripts/duckdb_trial.py --snapshot-date YYYY-MM-DD \
+python scripts/build_consensus.py --snapshot-date YYYY-MM-DD \
   --input-dir data/raw --output-dir data/archive/duckdb-preview
 ```
 
@@ -250,9 +259,8 @@ Public release diagnostics under `docs/analysis/` summarize published archive
 shape, source combinations, risk-surface, schema changes, and week-over-week
 stability using only GitHub release assets.
 
-The same export path is used by the weekly GitHub Actions refresh workflow,
-which can also be run manually from the Actions tab. Scheduled data releases
-are created as GitHub prereleases so they do not replace code releases.
+The BigQuery export and the weekly DuckDB build share the same public columns,
+release tags, asset names, and GitHub prerelease publisher.
 
 After a successful weekly consensus release, a separate workflow builds the
 experimental temporal reputation archive on an eight-calendar-week grid and
@@ -272,7 +280,7 @@ Optional Telegram alerts use repository secrets `TELEGRAM_BOT_TOKEN` and
 `TELEGRAM_CHAT_ID`. Start a conversation with the bot (or add it to the target
 group and allow it to send messages) before enabling alerts. Each refresh sends
 one message if a ranking or risk source is missing, empty, reused stale data,
-or was not updated in the current run, or if the CrUX schema check fails. The
+or was not updated in the current run, or if the CrUX check or download fails. The
 message includes source errors and a link to the Actions run. Healthy runs send
 nothing. Notification failures do not block data publication. Missing Telegram
 configuration produces an Actions warning.

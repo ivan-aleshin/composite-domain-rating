@@ -31,8 +31,8 @@ The project does not publish:
 - raw OpenPageRank scores or ranks;
 - source-specific percentile columns.
 
-Raw source data is used only inside the private/local processing pipeline and
-BigQuery raw tables.
+The weekly runner processes source observations in DuckDB. Validated normalized
+inputs retained for fallback are encrypted. GitHub Releases contain derived data.
 
 ## Current Ranking Sources
 

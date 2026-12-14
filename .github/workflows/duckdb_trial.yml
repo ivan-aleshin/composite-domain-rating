@@ -1,4 +1,4 @@
-name: DuckDB trial
+name: DuckDB Build Preview
 
 on: workflow_dispatch
 
@@ -43,7 +43,7 @@ jobs:
         run: |
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/crux-reader.json"
           printf '%s' "$GCP_SA_KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
-          python scripts/duckdb_trial.py --snapshot-date "$SNAPSHOT_DATE" --output-dir data/archive/trial
+          python scripts/build_consensus.py --snapshot-date "$SNAPSHOT_DATE" --output-dir data/archive/trial
       - uses: actions/upload-artifact@v6
         with:
           name: duckdb-consensus-${{ env.SNAPSHOT_DATE }}
