@@ -248,14 +248,9 @@ Local files under `data/raw/` are development artifacts only.
 
 The project is intentionally built on free-tier-friendly infrastructure:
 
-- BigQuery sandbox for warehouse and dbt execution;
-- GitHub Actions for orchestration;
-- GitHub Releases for derived historical archives.
-
-BigQuery sandbox is useful for a portfolio-scale project, but it is not a full
-historical warehouse. The project therefore stores long-term derived history as
-compressed CSV snapshots in GitHub Releases. This is a design trade-off, not an
-attempt to hide infrastructure limitations.
+- DuckDB and dbt on the GitHub Actions runner for the consensus build;
+- the public BigQuery CrUX partition for the monthly browser signal;
+- GitHub Releases for long-term derived history.
 
 Raw third-party source data is not published in GitHub Releases.
 

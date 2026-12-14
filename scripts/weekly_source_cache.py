@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -15,13 +15,20 @@ from download_sources import NORMALIZED_CSV_NAMES
 from load_to_bigquery import STALE_TTL_DAYS, read_local_meta
 
 
-def recover_source(root, day, name, cache, cipher):
+def recover_source(root, day, name, cache, cipher, failure=None):
     folder = root / name / day.isoformat()
-    meta = read_local_meta(root, name, day)
+    try:
+        meta = read_local_meta(root, name, day)
+        if meta["source"] != name or meta["snapshot_date"] != day.isoformat():
+            raise ValueError("Source or snapshot mismatch")
+    except (FileNotFoundError, ValueError, KeyError):
+        folder.mkdir(parents=True, exist_ok=True)
+        meta = {"source": name, "snapshot_date": day.isoformat(), "status": "missing",
+                "downloaded_at": datetime.now(timezone.utc).isoformat(), "error": "No valid download record"}
     filename = NORMALIZED_CSV_NAMES[name]
-    if meta["status"] == "fresh" and meta.get("valid_row_count") and (folder / filename).is_file():
-        return
-    error = meta.get("error") or "Fresh download is empty or its normalized CSV is unavailable"
+    if not failure and meta["status"] == "fresh" and meta.get("valid_row_count") and (folder / filename).is_file():
+        return meta
+    error = failure or meta.get("error") or "Fresh download is empty or its normalized CSV is unavailable"
     meta.update(status="missing", error=error, valid_row_count=0)
     if cache.is_file() and cipher:
         try:
@@ -41,6 +48,7 @@ def recover_source(root, day, name, cache, cipher):
         except (InvalidToken, zipfile.BadZipFile, KeyError, ValueError):
             print(f"::warning::Cannot use cached {name} snapshot")
     (folder / "_meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    return meta
 
 
 def save_source(root, day, name, cache, cipher):

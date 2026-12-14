@@ -68,6 +68,7 @@ jobs:
             python scripts/download_sources.py --source "$source" --date "$SNAPSHOT_DATE" --output-dir data/raw
           done
       - name: Restore last validated inputs
+        id: restore
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,12 +93,14 @@ jobs:
           printf '%s' "$GCP_SA_KEY" > "$GOOGLE_APPLICATION_CREDENTIALS"
           python scripts/fetch_crux.py --snapshot-date "$SNAPSHOT_DATE" --project "$GCP_PROJECT_ID" --output "$RUNNER_TEMP/crux.parquet"
       - name: Build and test DuckDB mart
+        env:
+          WEEKLY_SOURCE_CACHE_KEY: ${{ secrets.WEEKLY_SOURCE_CACHE_KEY }}
         run: |
           python scripts/build_consensus.py --snapshot-date "$SNAPSHOT_DATE" \
-            --crux-parquet "$RUNNER_TEMP/crux.parquet" --output-dir "data/archive/$SNAPSHOT_DATE"
+            --crux-parquet "$RUNNER_TEMP/crux.parquet" --cache-dir "$RUNNER_TEMP/source-cache" --output-dir "data/archive/$SNAPSHOT_DATE"
       - name: Save validated fallback inputs
         id: cache
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.restore.outcome == 'success'
         continue-on-error: true
         env:
           WEEKLY_SOURCE_CACHE_KEY: ${{ secrets.WEEKLY_SOURCE_CACHE_KEY }}
