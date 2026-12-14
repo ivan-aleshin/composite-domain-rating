@@ -6,6 +6,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import shutil
 import sys
@@ -16,6 +17,7 @@ from urllib.parse import urlsplit
 import zipfile
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -128,9 +130,18 @@ def retry_delay_seconds(
         retry_after = response.headers.get("Retry-After")
         if retry_after is not None:
             try:
-                return max(float(retry_after), 0.0)
+                seconds = float(retry_after)
             except ValueError:
-                pass
+                try:
+                    deadline = parsedate_to_datetime(retry_after)
+                    if deadline.tzinfo is None:
+                        deadline = deadline.replace(tzinfo=timezone.utc)
+                    return max((deadline - utc_now()).total_seconds(), 0.0)
+                except (ValueError, TypeError, OverflowError):
+                    pass
+            else:
+                if math.isfinite(seconds) and seconds >= 0:
+                    return seconds
     return backoff_seconds * (2 ** (attempt - 1))
 
 
@@ -177,8 +188,10 @@ def download_file_with_retries(
     max_attempts: int,
     backoff_seconds: float,
     headers: dict[str, str] | None = None,
+    *,
+    respect_retry_after: bool = False,
 ) -> None:
-    """Download a file with simple exponential backoff."""
+    """Download a file with backoff and optional server-directed waits on HTTP 429."""
     last_error: requests.RequestException | None = None
 
     for attempt in range(1, max_attempts + 1):
@@ -189,7 +202,12 @@ def download_file_with_retries(
             last_error = error
             if attempt == max_attempts:
                 break
-            time.sleep(backoff_seconds * (2 ** (attempt - 1)))
+            response = error.response
+            rate_limited = respect_retry_after and response is not None and response.status_code == 429
+            delay = retry_delay_seconds(response if rate_limited else None, attempt, backoff_seconds)
+            if rate_limited:
+                print(f"HTTP 429 on attempt {attempt}/{max_attempts}. Retrying in {delay:g} seconds.", flush=True)
+            time.sleep(delay)
 
     if last_error is not None:
         raise last_error
@@ -1002,6 +1020,7 @@ def download_opr(
                 raw_zip_path,
                 max_attempts=max_attempts,
                 backoff_seconds=retry_backoff_seconds,
+                respect_retry_after=True,
             )
 
         normalized_csv_path = snapshot_dir / "opr_domains.csv"

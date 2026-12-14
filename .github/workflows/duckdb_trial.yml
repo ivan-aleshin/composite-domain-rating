@@ -8,7 +8,7 @@ permissions:
 jobs:
   trial:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
     steps:
