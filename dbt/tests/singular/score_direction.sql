@@ -1,8 +1,8 @@
 WITH tranco_direction AS (
     SELECT
         'tranco' AS source_name,
-        ARRAY_AGG(p_tranco ORDER BY tranco_rank ASC LIMIT 1)[OFFSET(0)] AS best_score,
-        ARRAY_AGG(p_tranco ORDER BY tranco_rank DESC LIMIT 1)[OFFSET(0)] AS worst_score
+        MIN_BY(p_tranco, tranco_rank) AS best_score,
+        MAX_BY(p_tranco, tranco_rank) AS worst_score
     FROM {{ ref('mart_domain_consensus_score') }}
     WHERE p_tranco IS NOT NULL
 ),
@@ -10,8 +10,8 @@ WITH tranco_direction AS (
 majestic_direction AS (
     SELECT
         'majestic' AS source_name,
-        ARRAY_AGG(p_majestic ORDER BY majestic_ref_subnets DESC LIMIT 1)[OFFSET(0)] AS best_score,
-        ARRAY_AGG(p_majestic ORDER BY majestic_ref_subnets ASC LIMIT 1)[OFFSET(0)] AS worst_score
+        MAX_BY(p_majestic, majestic_ref_subnets) AS best_score,
+        MIN_BY(p_majestic, majestic_ref_subnets) AS worst_score
     FROM {{ ref('mart_domain_consensus_score') }}
     WHERE p_majestic IS NOT NULL
 ),
@@ -19,8 +19,8 @@ majestic_direction AS (
 radar_direction AS (
     SELECT
         'radar' AS source_name,
-        ARRAY_AGG(p_radar ORDER BY radar_rank_bucket ASC LIMIT 1)[OFFSET(0)] AS best_score,
-        ARRAY_AGG(p_radar ORDER BY radar_rank_bucket DESC LIMIT 1)[OFFSET(0)] AS worst_score
+        MIN_BY(p_radar, radar_rank_bucket) AS best_score,
+        MAX_BY(p_radar, radar_rank_bucket) AS worst_score
     FROM {{ ref('mart_domain_consensus_score') }}
     WHERE p_radar IS NOT NULL
 ),
@@ -28,8 +28,8 @@ radar_direction AS (
 crux_direction AS (
     SELECT
         'crux' AS source_name,
-        ARRAY_AGG(p_crux ORDER BY crux_rank_bucket ASC LIMIT 1)[OFFSET(0)] AS best_score,
-        ARRAY_AGG(p_crux ORDER BY crux_rank_bucket DESC LIMIT 1)[OFFSET(0)] AS worst_score
+        MIN_BY(p_crux, crux_rank_bucket) AS best_score,
+        MAX_BY(p_crux, crux_rank_bucket) AS worst_score
     FROM {{ ref('mart_domain_consensus_score') }}
     WHERE p_crux IS NOT NULL
 ),
@@ -37,8 +37,8 @@ crux_direction AS (
 opr_direction AS (
     SELECT
         'opr' AS source_name,
-        ARRAY_AGG(p_opr ORDER BY openpagerank_decimal DESC LIMIT 1)[OFFSET(0)] AS best_score,
-        ARRAY_AGG(p_opr ORDER BY openpagerank_decimal ASC LIMIT 1)[OFFSET(0)] AS worst_score
+        MAX_BY(p_opr, openpagerank_decimal) AS best_score,
+        MIN_BY(p_opr, openpagerank_decimal) AS worst_score
     FROM {{ ref('mart_domain_consensus_score') }}
     WHERE p_opr IS NOT NULL
 ),

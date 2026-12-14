@@ -191,6 +191,29 @@ OpenPageRank is downloaded from DomCop's zipped top 10M CSV. The file can
 contain subdomains, so ingestion normalizes each row to `registered_domain` and
 the OPR staging model collapses duplicate registered domains before scoring.
 
+## DuckDB trial
+
+Run **Actions → DuckDB trial → Run workflow** to build a preview from current
+downloads. The job reads the monthly public CrUX partition in BigQuery, builds
+and tests the mart locally, and uploads the derived CSV and lineage JSON as a
+workflow artifact. The metadata records missing feeds. The trial requires at
+least three of the four downloadable ranking feeds. If all risk feeds are
+missing, the public risk fields are empty.
+
+To repeat a build from saved normalized downloads, install
+`requirements-duckdb.txt`, run `dbt deps` in `dbt/`, and run:
+
+```bash
+python scripts/duckdb_trial.py --snapshot-date YYYY-MM-DD \
+  --input-dir data/raw --output-dir data/archive/duckdb-preview
+```
+
+Choose the date recorded in the source metadata and a new output directory.
+CrUX uses Google application credentials for BigQuery queries and the Storage
+Read API. Use `--crux-parquet PATH` to reuse the monthly grouped CrUX input
+with columns `registered_domain`, `crux_rank_bucket`, `origins_seen`, and
+`snapshot_date`.
+
 ## Derived archive export
 
 After a successful dbt run, the public mart can be exported as release-ready
