@@ -5,9 +5,9 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -18,6 +18,41 @@ import tldextract
 
 
 class PublicationRecoveryTests(unittest.TestCase):
+    def test_opr_waits_between_three_rate_limited_attempts(self):
+        response = sources.requests.Response()
+        response.status_code = 429
+        now = datetime(2026, 12, 14, 7, tzinfo=timezone.utc)
+        delays = iter(['3600', 'Mon, 14 Dec 2026 07:30:00 GMT', '3600'])
+
+        def rate_limited(*args, **kwargs):
+            response.headers['Retry-After'] = next(delays)
+            response.raise_for_status()
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            sources, 'download_file', side_effect=rate_limited
+        ) as download, patch.object(sources, 'utc_now', return_value=now), patch.object(
+            sources.time, 'sleep'
+        ) as sleep:
+            result = sources.download_opr(Path(directory), now.date())
+        self.assertEqual(download.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [call(3600), call(1800)])
+        self.assertEqual(result.status, 'missing')
+        self.assertIn('429', result.error)
+
+    def test_opr_uses_backoff_for_invalid_retry_after_and_stops_on_success(self):
+        response = sources.requests.Response()
+        response.status_code = 429
+        response.headers['Retry-After'] = 'unknown'
+        error = sources.requests.HTTPError(response=response)
+        with patch.object(sources, 'download_file', side_effect=[error, None]) as download, patch.object(
+            sources.time, 'sleep'
+        ) as sleep:
+            sources.download_file_with_retries(
+                sources.OPENPAGERANK_TOP_10M_URL, Path('opr.zip'), 3, 1, respect_retry_after=True
+            )
+        self.assertEqual(download.call_count, 2)
+        sleep.assert_called_once_with(1)
+
     def test_opr_current_csv_schema_preserves_score_and_rank(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)

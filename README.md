@@ -189,6 +189,10 @@ signal.
 OpenPageRank is downloaded from DomCop's zipped top 10M CSV. The file can
 contain subdomains, so ingestion normalizes each row to `registered_domain` and
 the OPR staging model collapses duplicate registered domains before scoring.
+The weekly refresh and DuckDB preview allow 180 minutes. If OpenPageRank returns
+HTTP 429, the downloader waits for the interval or HTTP date in `Retry-After`
+before trying again. It makes up to three attempts in total. If the header is
+missing or invalid, the default waits are one second and then two seconds.
 
 ## Weekly DuckDB build
 
