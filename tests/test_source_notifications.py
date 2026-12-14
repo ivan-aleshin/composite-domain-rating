@@ -56,7 +56,7 @@ class SourceNotificationTests(unittest.TestCase):
             send.assert_not_called()
 
     def test_query_failure_still_notifies(self):
-        args = Mock(project="project", location="US", sources=["opr"])
+        args = Mock(input_dir=None, project="project", location="US", sources=["opr"])
         with patch.dict(os.environ, {"TELEGRAM_BOT_TOKEN": "token", "TELEGRAM_CHAT_ID": "123"}), \
                 patch.object(notify, "parse_args", return_value=args), \
                 patch.object(notify.bigquery, "Client"), \

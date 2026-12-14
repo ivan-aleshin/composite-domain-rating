@@ -8,7 +8,7 @@ import sys
 import requests
 from google.cloud import bigquery
 
-from check_source_health import SourceHealth, latest_source_health, parse_args
+from check_source_health import SourceHealth, latest_source_health, local_source_health, parse_args
 
 
 def alert_text(results: list[SourceHealth], snapshot_date: str, run_url: str, crux_failed: bool) -> str | None:
@@ -20,7 +20,7 @@ def alert_text(results: list[SourceHealth], snapshot_date: str, run_url: str, cr
         reason = (result.error_message or "No successful source update in this run").replace("\n", " ")[:300]
         lines.append(f"- {result.source}: {result.status}. {reason}")
     if crux_failed:
-        lines.append("- crux: schema smoke check failed. See the workflow log.")
+        lines.append("- crux: source check or download failed. See the workflow log.")
     lines.append(run_url)
     return "\n".join(lines)
 
@@ -52,15 +52,18 @@ def main() -> int:
         f"{os.getenv('GITHUB_REPOSITORY', '')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
     )
     try:
-        client = bigquery.Client(project=args.project, location=args.location)
-        results = latest_source_health(
-            client=client,
-            project=args.project or client.project,
-            meta_dataset=args.meta_dataset,
-            sources=tuple(args.sources),
-            min_started_at=args.min_started_at,
-            maximum_bytes_billed=args.maximum_bytes_billed,
-        )
+        if args.input_dir:
+            results = local_source_health(args.input_dir, args.snapshot_date, tuple(args.sources))
+        else:
+            client = bigquery.Client(project=args.project, location=args.location)
+            results = latest_source_health(
+                client=client,
+                project=args.project or client.project,
+                meta_dataset=args.meta_dataset,
+                sources=tuple(args.sources),
+                min_started_at=args.min_started_at,
+                maximum_bytes_billed=args.maximum_bytes_billed,
+            )
     except Exception:
         # A failed health query should not silently suppress the alert.
         text = f"Source health check unavailable: composite-domain-rating\n{run_url}"
