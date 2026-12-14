@@ -1,6 +1,9 @@
 name: DuckDB trial
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/duckdb-trial]
 
 permissions:
   contents: read
