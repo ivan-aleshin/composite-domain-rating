@@ -4,6 +4,7 @@
 > rank aggregation in the Borda family.
 
 [![CI](https://github.com/ivan-aleshin/composite-domain-rating/actions/workflows/ci.yml/badge.svg)](https://github.com/ivan-aleshin/composite-domain-rating/actions/workflows/ci.yml)
+[![Download latest data](https://img.shields.io/badge/Download-latest%20data-blue.svg)](https://github.com/ivan-aleshin/composite-domain-rating/releases/tag/data-latest)
 [![dbt](https://img.shields.io/badge/dbt-1.8+-orange.svg)](https://www.getdbt.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
